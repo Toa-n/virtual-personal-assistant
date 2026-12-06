@@ -1,18 +1,24 @@
-from fastapi import FastAPI, HTTPException, WebSocket
-from fastapi.middleware.cors import CORSMiddleware
-import httpx
+import logging
 import os
-from pydantic import BaseModel
+import re
 from typing import Optional, Dict, Any, List
+
 from dotenv import load_dotenv
+from fastapi import FastAPI, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from vosk import Model, KaldiRecognizer
-# from vpa_client import VPAClient
+
 from client.vpa_client import VPAClient
-
-
 
 # Load environment variables
 load_dotenv()
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("api_gateway")
 
 app = FastAPI(title="LLM API Gateway")
 
@@ -62,18 +68,11 @@ class GenerateResponse(BaseModel):
     gesture: Optional[str] = None
 
 
-chat_history = []
-
 def parse_emotion_from_response(response_text: str) -> tuple[str, Optional[str]]:
     """
     Parse emotion tag from LLM response in format [EMOTION: emotion_name] and remove it.
     Returns tuple of (cleaned_response_text, emotion_name).
     """
-    import re
-    
-    print(f"[EMOTION PARSE] Original response length: {len(response_text)}")
-    print(f"[EMOTION PARSE] Response preview: '{response_text[:100]}...'")
-    
     # Look for emotion tag anywhere in the response (more flexible)
     emotion_pattern = r'\[EMOTION:\s*(\w+)\]'
     match = re.search(emotion_pattern, response_text, re.IGNORECASE)
@@ -82,11 +81,10 @@ def parse_emotion_from_response(response_text: str) -> tuple[str, Optional[str]]
         emotion = match.group(1).lower()
         # Remove the emotion tag from the response text
         cleaned_text = re.sub(emotion_pattern, '', response_text, flags=re.IGNORECASE).strip()
-        print(f"[EMOTION PARSE] Found emotion tag: {emotion}")
-        print(f"[EMOTION PARSE] Cleaned text length: {len(cleaned_text)}")
+        logger.debug("Emotion tag found: %s", emotion)
         return cleaned_text, emotion
-    
-    print(f"[EMOTION PARSE] No emotion tag found in response")
+
+    logger.debug("No emotion tag found in response")
     return response_text, None
 
 def determine_gesture(cleaned_text: str, emotion: Optional[str], tools_called: Optional[List[str]] = None) -> Optional[str]:
@@ -111,11 +109,11 @@ def determine_gesture(cleaned_text: str, emotion: Optional[str], tools_called: O
         }
         
         gesture = emotion_to_gesture.get(emotion, 'Normal')
-        print(f"[EMOTION GESTURE] {emotion} -> {gesture}")
+        logger.debug("Gesture from emotion: %s -> %s", emotion, gesture)
         return gesture
-    
+
     # Fallback to keyword-based detection
-    print(f"[EMOTION GESTURE] Using keyword fallback")
+    logger.debug("Gesture from keyword fallback")
     response_lower = cleaned_text.lower()
     
     # Enhanced keyword patterns
@@ -147,16 +145,16 @@ def get_vosk_model(language="en-us"):
     """Get or initialize Vosk model for the specified language"""
     if language not in vosk_models:
         try:
-            print(f"Initializing Vosk model for language: {language}")
+            logger.info("Loading Vosk model for language: %s", language)
             vosk_models[language] = Model(lang=language)
-            print(f"✅ {available_languages.get(language, language)} model loaded successfully")
-        except Exception as e:
-            print(f"❌ Failed to load {language} model: {e}")
+            logger.info("%s model loaded", available_languages.get(language, language))
+        except Exception:
+            logger.exception("Failed to load Vosk model for %s", language)
             # Fallback to English if German fails
             if language != "en-us":
-                print("Falling back to English model...")
+                logger.warning("Falling back to the English model")
                 return get_vosk_model("en-us")
-            raise e
+            raise
     return vosk_models[language]
 
 # Initialize default English model
@@ -169,57 +167,26 @@ async def health_check():
 
 @app.post("/api/generate")
 async def generate(request: GenerateRequest):
-    # try:
-        response_text, tools_called = await client.execute_chat_turn(
-            message=request.prompt,
-            model=request.model
-        )
-        
-        # Parse emotion from response and clean the text
-        cleaned_response, emotion = parse_emotion_from_response(response_text)
-        
-        # Determine appropriate gesture based on emotion or content
-        gesture = determine_gesture(cleaned_response, emotion, tools_called)
-        
-        return GenerateResponse(
-            response=cleaned_response,
-            model=request.model,
-            tools_called=tools_called if len(tools_called) > 0 else None,
-            gesture=gesture
-        )
-            
-    # except Exception as e:
-    #     # return the exception as response
-    #     return GenerateResponse(
-    #         response=f"Error: {str(e)}",
-    #         model=request.model,
-    #         tools_called=None
-    #     )
+    response_text, tools_called = await client.execute_chat_turn(
+        message=request.prompt,
+        model=request.model
+    )
+
+    # Parse emotion from response and clean the text
+    cleaned_response, emotion = parse_emotion_from_response(response_text)
+
+    # Determine appropriate gesture based on emotion or content
+    gesture = determine_gesture(cleaned_response, emotion, tools_called)
+
+    return GenerateResponse(
+        response=cleaned_response,
+        model=request.model,
+        tools_called=tools_called if len(tools_called) > 0 else None,
+        gesture=gesture
+    )
 
 @app.get("/api/listmodels")
 async def list_models():
-    # llm_url = client.llm_url 
-    # # target_url = f"{NGROK_BASE_URL}/v1/models"  # Updated endpoint
-    # target_url = f"{llm_url}/models"  # Use the configured LLM URL
-
-    # try:
-    #     async with httpx.AsyncClient() as httpclient:
-    #         response = await httpclient.get(target_url)
-    #         response.raise_for_status()  # Raises an error for non-200 responses
-    # except httpx.HTTPError as exc:
-    #     raise HTTPException(
-    #         status_code=response.status_code if response is not None else 500, 
-    #         detail=str(exc)
-    #     )
-
-    # # Parse the JSON response; expected structure is the one described in the prompt
-    # payload = response.json()
-    # data = payload.get("data", [])
-
-    # # Extract the "id" attribute from each model dictionary in the list
-    # model_ids = [model.get("id") for model in data if "id" in model]
-
-    # return model_ids
     models = await client.client_openai.models.list()
     models_ids = [model.id for model in models.data if hasattr(model, 'id')]
     return models_ids
@@ -238,7 +205,7 @@ async def websocket_endpoint(websocket: WebSocket, language: str = "en-us"):
     try:
         # Get the appropriate model for the language
         current_model = get_vosk_model(language)
-        print(f"WebSocket connected with language: {language}")
+        logger.info("ASR WebSocket connected, language: %s", language)
         
         while True:
             data = await websocket.receive()
@@ -252,11 +219,11 @@ async def websocket_endpoint(websocket: WebSocket, language: str = "en-us"):
                         new_language = message.split(":", 1)[1]
                         current_model = get_vosk_model(new_language)
                         recognizer = None  # Reset recognizer for new model
-                        print(f"Language changed to: {new_language}")
+                        logger.info("ASR language changed to: %s", new_language)
                         await websocket.send_text(f'{{"status": "language_changed", "language": "{new_language}"}}')
                         continue
-                except Exception as e:
-                    print(f"Error handling language change: {e}")
+                except Exception:
+                    logger.exception("Error handling ASR language change")
                     continue
             
             elif "bytes" in data:
@@ -273,8 +240,8 @@ async def websocket_endpoint(websocket: WebSocket, language: str = "en-us"):
                     partial_result = recognizer.PartialResult()
                     await websocket.send_text(partial_result)
                     
-    except Exception as e:
-        print(f"WebSocket error: {str(e)}")
+    except Exception:
+        logger.exception("ASR WebSocket error")
     finally:
         await websocket.close()
 

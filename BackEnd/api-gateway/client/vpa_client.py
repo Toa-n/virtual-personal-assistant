@@ -1,10 +1,14 @@
+import ast
 import asyncio
+import json
+import logging
+import re
+from typing import Optional
+
 from fastmcp import Client
 from openai import AsyncOpenAI
-import json
-from typing import Optional, Dict, Any, List
-import re
-import ast 
+
+logger = logging.getLogger(__name__)
 
 class VPAClient:
     def __init__(self, llm_url: str, mcp_servers_dict: dict, api_key: str = "ollama", tool_call_limit: int = 3):
@@ -13,12 +17,6 @@ class VPAClient:
         self.api_key = api_key
         self.client_openai = AsyncOpenAI(base_url=llm_url, api_key=api_key)
         self.mcp_servers_dict = mcp_servers_dict
-        # self.mcp_client_config = {
-        #     "mcpServers": {
-        #         server_name: {"url": url} for server_name, url in mcp_servers_dict.items()
-        #     }
-        # }
-        # self.client_fastmcp = Client(self.mcp_client_config)
 
         self.client_fastmcp = None
         if len(self.mcp_servers_dict) > 0:  # Only initialize if there are servers
@@ -42,16 +40,16 @@ class VPAClient:
         if "mcpServers" not in self.mcp_client_config:
             self.mcp_client_config["mcpServers"] = {}
         self.mcp_client_config["mcpServers"][server_name] = {"url": url}
-        print("added mcp server, reloading client")
+        logger.info("Added MCP server %s, reloading client", server_name)
         self.client_fastmcp = Client(self.mcp_client_config)
     
     def remove_mcp_server(self, server_name: str):
         if "mcpServers" in self.mcp_client_config and server_name in self.mcp_client_config["mcpServers"]:
             del self.mcp_client_config["mcpServers"][server_name]
-            print("removed mcp server, reloading client")
+            logger.info("Removed MCP server %s, reloading client", server_name)
             self.client_fastmcp = Client(self.mcp_client_config)
         else:
-            print(f"No MCP server named {server_name} found.")
+            logger.warning("No MCP server named %s found", server_name)
 
     def _generate_system_prompt(self, tools) -> str:
         if len(tools) == 0:
@@ -172,9 +170,8 @@ class VPAClient:
                 maybe_json = json.loads(json_match.group(1))
                 if isinstance(maybe_json, dict) and "name" in maybe_json and "parameters" in maybe_json:
                     return maybe_json
-            except json.JSONDecodeError as e:
+            except json.JSONDecodeError:
                 pass
-                # raise ValueError(f"Found JSON-like substring but failed to parse it: {e}")
 
         # If no tool call, return None
         return None
@@ -182,19 +179,16 @@ class VPAClient:
     async def execute_chat_turn(self, message: str, model: str):
         # Handle the case where no MCP client is available
         if not self.client_fastmcp:
-            print("No MCP servers configured. Proceeding without tools.")
-            # Set tools to an empty list
+            logger.info("No MCP servers configured, proceeding without tools")
             tools = []
         else:
-            # Original logic to list tools
             async with self.client_fastmcp:
                 tools = await self.client_fastmcp.list_tools()
 
         tools_called = []
         # Generate system prompt with available tools
-        # tools = await self.client_fastmcp.list_tools()
         system_prompt = self._generate_system_prompt(tools)
-        print(f"System prompt: {system_prompt}")
+        logger.debug("System prompt: %s", system_prompt)
         
         # The first message turn is the system prompt
         system_prompt_message = {"role": "system", "content": system_prompt}
@@ -214,7 +208,7 @@ class VPAClient:
                 messages=[system_prompt_message] + self.history
             )
             response_content = llm_response.choices[0].message.content
-            print(f"\nRaw LLM Response (Iteration {tool_call_counter+1}):", response_content)
+            logger.debug("Raw LLM response (tool calls so far: %d): %s", tool_call_counter, response_content)
             response_content = self._remove_chain_of_thoughts(response_content)
 
             # Update history with the cleaned LLM response.
@@ -225,12 +219,12 @@ class VPAClient:
             if tool_call and self.client_fastmcp and tool_call_counter < self.tool_call_limit:
                 async with self.client_fastmcp:
                     tool_call_counter += 1
-                    print(f"\nTool call detected: {tool_call}")
+                    logger.info("Tool call %d/%d: %s", tool_call_counter, self.tool_call_limit, tool_call["name"])
 
                     # Call the tool using the MCP client.
                     tool_output = await self.client_fastmcp.call_tool(tool_call["name"], tool_call["parameters"])
                     tools_called.append(f"{tool_call['name']}({', '.join(f'{k}={v}' for k, v in tool_call['parameters'].items())})")
-                    print("Tool output:", tool_output)
+                    logger.debug("Tool output: %s", tool_output)
 
                     # Append the tool output as a new turn in the conversation.
                     if tool_call_counter >= self.tool_call_limit:
@@ -244,11 +238,11 @@ class VPAClient:
                 final_response = response_content
                 break
 
-        print("current history:", self.history)
+        logger.debug("Conversation history: %d messages", len(self.history))
         return final_response, tools_called
 
 
-# example usage
+# Manual check: connect to locally running MCP servers and list their tools.
 async def main():
     config = {
         "mcpServers": {
@@ -265,8 +259,6 @@ async def main():
 
         print(tools)
         print(f"Number of tools: {len(tools)}")
-        # result = await client.call_tool("get_gym_status", {})
-        # print(result)
     print("disconnected")
 
 if __name__ == "__main__":
