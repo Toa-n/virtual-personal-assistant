@@ -1,4 +1,4 @@
-name: Electron Frontend CI
+name: CI
 
 on:
   push:
@@ -7,30 +7,52 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  frontend:
+    name: Frontend (Electron)
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        working-directory: FrontEnd/Electron
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-    - name: Setup Node.js with Volta versions
-      uses: actions/setup-node@v4
-      with:
-        node-version: '23.4.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '23.4.0'
 
-    - name: Install dependencies
-      working-directory: FrontEnd/Electron
-      run: npm install
+      - name: Install dependencies
+        run: npm install
 
-    - name: Run test (check entry file)
-      working-directory: FrontEnd/Electron
-      run: npm run test
-    
-    - name: Run unit tests(js)
-      working-directory: FrontEnd/Electron
-      run: npm run unit-test
+      - name: Check entry file
+        run: npm run test
 
-    - name: Run unit tests(python)
-      run: |
-        python -m unittest discover -s tests
+      - name: Unit tests
+        run: npm run unit-test
+
+  backend:
+    # Every service has its own uv project, so each one is tested in its own environment.
+    name: Backend (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api-gateway
+            project: BackEnd/api-gateway
+            tests: tests/test_api_gateway.py tests/test_vpa_client.py
+          - service: google-mcp
+            project: BackEnd/MCPServer/time-and-direction
+            tests: tests/test_MCPServer_time-and-direction.py
+          - service: rwth-mcp
+            project: BackEnd/MCPServer/RWTH
+            tests: tests/test_MCPServer_RWTH.py
+          - service: research-mcp
+            project: BackEnd/MCPServer/research
+            tests: tests/test_MCPServer_research.py
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Run tests
+        run: uv run --frozen --project ${{ matrix.project }} --with pytest --with pytest-asyncio python -m pytest ${{ matrix.tests }} -v
