@@ -205,8 +205,9 @@ class VPAClient:
         tool_call_counter = 0
         final_response = None
 
-        # Start the loop to interact with the LLM and handle tool calls.
-        while tool_call_counter <= self.tool_call_limit:
+        # Each iteration queries the LLM once. At most tool_call_limit iterations may call a
+        # tool, so the reply after the last allowed tool call is always the final answer.
+        for _ in range(self.tool_call_limit + 1):
             # Query the LLM with the system prompt and current conversation history.
             llm_response = await self.client_openai.chat.completions.create(
                 model=model,
@@ -221,7 +222,7 @@ class VPAClient:
 
             # Check if the LLM wants to call a tool.
             tool_call = self._extract_tool_call(response_content)
-            if tool_call and self.client_fastmcp:
+            if tool_call and self.client_fastmcp and tool_call_counter < self.tool_call_limit:
                 async with self.client_fastmcp:
                     tool_call_counter += 1
                     print(f"\nTool call detected: {tool_call}")
@@ -239,13 +240,9 @@ class VPAClient:
                         remaining_calls = self.tool_call_limit - tool_call_counter
                         self.history.append({"role": "user", "content": f"Tool output: {tool_output}. Report back to user or call {remaining_calls} more tool(s) if needed."})
             else:
-                # No tool invocation found, so we assume the final answer is ready.
+                # No (further) tool invocation, so this is the final answer.
                 final_response = response_content
                 break
-
-        if final_response is None:
-            # If the maximum number of tool calls is reached, use the last response.
-            final_response = response_content
 
         print("current history:", self.history)
         return final_response, tools_called
