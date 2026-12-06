@@ -71,7 +71,7 @@ def main():
 
     # Terminal 1: Launch the API Gateway
     api_gateway_dir = os.path.join("BackEnd", "api-gateway")
-    command_api = "uv run fastapi dev ./api_gateway.py"
+    command_api = "uv run api_gateway.py"
     open_new_terminal(api_gateway_dir, command_api)
     print("Started API Gateway in a new terminal.")
 
