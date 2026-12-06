@@ -108,6 +108,30 @@ class VPAClient:
         cleaned = re.sub(r'<think>.*?</think>', '', response, flags=re.DOTALL)
         return cleaned.strip()
 
+    @staticmethod
+    def _parse_function_call(text: str) -> Optional[dict]:
+        """
+        Parse Python-style call syntax, e.g. get_time(timezone="Europe/Berlin"),
+        into {"name": ..., "parameters": {...}}. The text is parsed with the ast
+        module and never executed: every argument must be a keyword argument
+        whose value is a literal, otherwise None is returned.
+        """
+        try:
+            node = ast.parse(text, mode="eval").body
+        except SyntaxError:
+            return None
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.args:
+            return None
+        parameters = {}
+        for keyword in node.keywords:
+            if keyword.arg is None:  # **kwargs unpacking
+                return None
+            try:
+                parameters[keyword.arg] = ast.literal_eval(keyword.value)
+            except (ValueError, TypeError, SyntaxError):
+                return None
+        return {"name": node.func.id, "parameters": parameters}
+
     def _extract_tool_call(self, response: str) -> dict:
         """
         Extract tool call from LLM response. This function supports:
@@ -136,26 +160,10 @@ class VPAClient:
         except json.JSONDecodeError:
             pass
 
-        # 2. Check for a direct function call pattern.
-        #    This regex matches a function call like: func_name(param1="val", param2=2)
-        function_call_pattern = r'^(\w+)$(.*)$$'
-        match = re.match(function_call_pattern, cleaned)
-        if match:
-            function_name = match.group(1)
-            params_str = match.group(2).strip()  # parameters as a string
-
-            # Option A: Use a simple parser converting the parameters from Python call style to a dictionary.
-            # We can leverage Python's ast module for safe evaluation. Here, we wrap the parameters with dict()
-            try:
-                # Warning: This assumes parameters follow a syntax similar to keyword arguments.
-                # Construct a fake dict literal like: dict(param1="val", param2=2)
-                fake_dict = f"dict({params_str})"
-                parameters = ast.literal_eval(fake_dict)
-                if isinstance(parameters, dict):
-                    return {"name": function_name, "parameters": parameters}
-            except Exception as eval_err:
-                # raise ValueError(f"Failed to parse parameters from direct function call: {eval_err}")
-                pass
+        # 2. Check for direct function call syntax like: func_name(param1="val", param2=2)
+        function_call = self._parse_function_call(cleaned)
+        if function_call:
+            return function_call
 
         # 3. As a fallback, try to extract a JSON object anywhere in the cleaned text:
         json_object_pattern = r'({.*})'
