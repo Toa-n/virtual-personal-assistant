@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TypeScript HTML App</title>
+  <style>
+    html, body {
+      overflow: hidden;
+      margin: 0;
+      background: transparent;
+      -webkit-app-region: drag;
+    }
+    html {
+      overscroll-behavior-x: none;
+      touch-action: none;
+    }
+    body {
+      display: flex;
+      flex-wrap: wrap;
+      background: transparent;
+      -webkit-app-region: drag;
+    }
+    body > canvas:only-child {
+      width: 100vw;
+      height: 100vh;
+      background: transparent;
+      -webkit-app-region: no-drag;
+    }
+    
+    /* Add a draggable header area */
+    .drag-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 30px;
+      background: transparent;
+      -webkit-app-region: drag;
+      z-index: 1000;
+      pointer-events: auto;
+    }
+    
+  </style>
+  <!-- Live2DCubismCore script -->
+  <script src = "./Core/live2dcubismcore.js"></script>
+  <!-- TTS Lip Sync Manager -->
+  <script>
+    // TTS Audio Manager for Live2D integration using RMS simulation
+    class TTSLipSyncManager {
+      constructor() {
+        this.isActive = false;
+        this.speechText = '';
+        this.speechStartTime = 0;
+        this.speechDuration = 0;
+        this.originalMicMethods = null;
+        this.model = null;
+      }
+
+      initialize() {
+        console.log('[TTS LIPSYNC] Manager initialized with RMS simulation');
+      }
+
+      // Start TTS lip sync using microphone hijacking approach
+      startTTSLipSync(text, estimatedDuration) {
+        console.log('[TTS LIPSYNC] Starting TTS lip sync for:', text, 'duration:', estimatedDuration);
+        
+        // Get the Live2D model
+        if (!this.model) {
+          // Try multiple ways to access the Live2D system
+          let delegate = null;
+          if (window.LAppDelegate) {
+            delegate = window.LAppDelegate.getInstance();
+          } else if (window.live2dManager) {
+            // Direct access if available
+            this.model = window.live2dManager.getModel(0);
+          }
+          
+          if (delegate) {
+            const live2dManager = delegate.getLive2DManager();
+            if (live2dManager && live2dManager.getModelCount() > 0) {
+              this.model = live2dManager.getModel(0);
+            }
+          }
+        }
+
+        if (!this.model) {
+          console.error('[TTS LIPSYNC] No Live2D model available');
+          return false;
+        }
+
+        // Store original microphone methods
+        this.originalMicMethods = {
+          isInitialized: this.model._microphoneManager.isInitialized.bind(this.model._microphoneManager),
+          getRms: this.model._microphoneManager.getRms.bind(this.model._microphoneManager),
+          update: this.model._microphoneManager.update.bind(this.model._microphoneManager)
+        };
+
+        // Set up speech parameters
+        this.speechText = text;
+        this.speechStartTime = Date.now();
+        this.speechDuration = estimatedDuration;
+        this.isActive = true;
+
+        // Hijack the microphone manager
+        this.model._microphoneManager.isInitialized = () => true;
+        this.model._microphoneManager.update = () => {
+          // Do nothing, we provide RMS directly
+        };
+        this.model._microphoneManager.getRms = () => {
+          return this.generateTTSRMS();
+        };
+
+        console.log('[TTS LIPSYNC] Microphone manager hijacked for TTS');
+        return true;
+      }
+
+      // Generate realistic RMS values based on speech patterns
+      generateTTSRMS() {
+        if (!this.isActive) {
+          return 0.0;
+        }
+
+        const elapsed = Date.now() - this.speechStartTime;
+        const progress = elapsed / this.speechDuration;
+
+        // If speech is complete, clean up
+        if (progress >= 1.0) {
+          this.stopTTSLipSync();
+          return 0.0;
+        }
+
+        // Generate speech-like mouth movement patterns
+        const time = elapsed / 1000; // Convert to seconds
+        
+        // Slower, more natural speech frequencies
+        const baseFreq = 3.5; // Reduced from 8 Hz - slower mouth movement
+        const variationFreq = 0.15; // Slower variation for naturalness
+        
+        // Create more natural waveform that mimics speech
+        const primary = Math.sin(time * baseFreq * 2 * Math.PI);
+        const variation = Math.sin(time * variationFreq * 2 * Math.PI) * 0.4;
+        const microVariation = Math.sin(time * baseFreq * 0.8 * 2 * Math.PI) * 0.15;
+        
+        // Combine waves and normalize to 0-1 with smoother transitions
+        let rmsValue = (primary + variation + microVariation + 1) / 2;
+        
+        // Add more realistic speech pauses and syllable patterns
+        const pausePattern = Math.sin(time * 1.8 * 2 * Math.PI); // Slower word breaks
+        if (pausePattern < -0.6) {
+          rmsValue *= 0.1; // More pronounced pauses for consonants
+        } else if (pausePattern < -0.2) {
+          rmsValue *= 0.6; // Moderate reduction for some consonants
+        }
+        
+        // Add natural breathing and rhythm variation
+        const breathPattern = Math.sin(time * 0.3 * 2 * Math.PI) * 0.1 + 0.9;
+        rmsValue *= breathPattern;
+        
+        // Reduce randomness for smoother animation
+        rmsValue *= (0.8 + Math.random() * 0.4);
+        
+        // Smoother range with lower minimum for more natural closed mouth
+        rmsValue = Math.max(0.02, Math.min(rmsValue * 0.8, 0.9));
+        
+        return rmsValue;
+      }
+
+      // Stop TTS lip sync and restore microphone manager
+      stopTTSLipSync() {
+        if (!this.isActive || !this.model || !this.originalMicMethods) {
+          return;
+        }
+
+        console.log('[TTS LIPSYNC] Stopping TTS lip sync');
+        
+        // Restore original microphone methods
+        this.model._microphoneManager.isInitialized = this.originalMicMethods.isInitialized;
+        this.model._microphoneManager.getRms = this.originalMicMethods.getRms;
+        this.model._microphoneManager.update = this.originalMicMethods.update;
+        
+        // Reset state
+        this.isActive = false;
+        this.speechText = '';
+        this.speechStartTime = 0;
+        this.speechDuration = 0;
+        this.originalMicMethods = null;
+        
+        console.log('[TTS LIPSYNC] Microphone manager restored');
+      }
+
+    }
+
+    // Create global TTS lip sync manager
+    window.ttsLipSyncManager = new TTSLipSyncManager();
+    window.ttsLipSyncManager.initialize();
+
+    // Global function to test expressions manually
+    window.testExpression = function(expressionId) {
+      console.log('[TEST] Testing expression:', expressionId);
+      setLive2DGesture(expressionId);
+    };
+
+    // Test all available expressions
+    window.testAllExpressions = function() {
+      const expressions = ['Smile', 'Sad', 'Surprised', 'Normal', 'Angry', 'Blushing'];
+      let index = 0;
+      
+      const testNext = () => {
+        if (index < expressions.length) {
+          console.log(`[TEST] Testing expression ${index + 1}/${expressions.length}:`, expressions[index]);
+          setLive2DGesture(expressions[index]);
+          index++;
+          setTimeout(testNext, 2000); // Wait 2 seconds between expressions
+        } else {
+          console.log('[TEST] All expressions tested!');
+        }
+      };
+      
+      testNext();
+    };
+
+    // Handle TTS lip sync IPC messages
+    if (window.require) {
+      const { ipcRenderer } = window.require('electron');
+      
+      ipcRenderer.on('start-tts-lip-sync', (event, text, duration) => {
+        console.log('[TTS IPC] Received start TTS lip sync:', text, duration);
+        if (window.ttsLipSyncManager) {
+          window.ttsLipSyncManager.startTTSLipSync(text, duration);
+        }
+      });
+
+      ipcRenderer.on('stop-tts-lip-sync', () => {
+        console.log('[TTS IPC] Received stop TTS lip sync');
+        if (window.ttsLipSyncManager) {
+          window.ttsLipSyncManager.stopTTSLipSync();
+        }
+      });
+
+      ipcRenderer.on('set-gesture', (event, gesture) => {
+        console.log('[GESTURE IPC] Received gesture:', gesture);
+        setLive2DGesture(gesture);
+      });
+    }
+
+    // Function to set Live2D gesture/expression
+    function setLive2DGesture(gestureId) {
+      console.log('[GESTURE] Setting gesture:', gestureId);
+      
+      // Get the Live2D model
+      let model = null;
+      let delegate = null;
+      
+      // Try multiple ways to access the Live2D system
+      if (window.LAppDelegate) {
+        delegate = window.LAppDelegate.getInstance();
+        console.log('[GESTURE] Found LAppDelegate:', !!delegate);
+      } else if (window.live2dManager) {
+        model = window.live2dManager.getModel(0);
+        console.log('[GESTURE] Found live2dManager model:', !!model);
+      }
+      
+      if (delegate) {
+        const live2dManager = delegate.getLive2DManager();
+        console.log('[GESTURE] Live2D Manager:', !!live2dManager);
+        if (live2dManager && live2dManager.getModelCount() > 0) {
+          model = live2dManager.getModel(0);
+          console.log('[GESTURE] Model count:', live2dManager.getModelCount());
+          console.log('[GESTURE] Got model:', !!model);
+        }
+      }
+
+      if (!model) {
+        console.warn('[GESTURE] No Live2D model available');
+        return false;
+      }
+
+      // Check if model has expressions
+      if (model._expressions) {
+        console.log('[GESTURE] Available expressions:', model._expressions.getSize());
+        
+        // Log available expression names for debugging
+        const expressionNames = [];
+        for (let i = 0; i < model._expressions.getSize(); i++) {
+          const name = model._expressions._keyValues[i].first;
+          expressionNames.push(name);
+        }
+        console.log('[GESTURE] Expression names:', expressionNames);
+        
+        // Check if the requested expression exists
+        if (expressionNames.includes(gestureId)) {
+          console.log('[GESTURE] Expression exists, setting:', gestureId);
+        } else {
+          console.warn('[GESTURE] Expression not found:', gestureId, 'Available:', expressionNames);
+          
+          // Fallback expressions for different character models
+          const fallbacks = {
+            'Smile': ['F05', 'exp_01'], // Happy expressions for Haru/Mao
+            'Sad': ['F04', 'exp_02'],   // Sad expressions
+            'Surprised': ['F02', 'exp_03'], // Surprised expressions
+            'Normal': ['F01', 'exp_04'], // Normal expressions
+            'Angry': ['F08', 'exp_05'],  // Angry expressions
+            'Blushing': ['F07', 'exp_06'] // Blushing expressions
+          };
+          
+          if (fallbacks[gestureId]) {
+            for (const fallback of fallbacks[gestureId]) {
+              if (expressionNames.includes(fallback)) {
+                console.log('[GESTURE] Using fallback expression:', fallback, 'for', gestureId);
+                gestureId = fallback;
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        console.warn('[GESTURE] Model has no expressions');
+        return false;
+      }
+
+      // Set the expression
+      try {
+        model.setExpression(gestureId);
+        console.log('[GESTURE] Successfully set expression:', gestureId);
+        return true;
+      } catch (error) {
+        console.error('[GESTURE] Error setting expression:', error);
+        console.error('[GESTURE] Error details:', error.message);
+        return false;
+      }
+    }
+
+
+  </script>
+  <!-- Build script -->
+  <script src = "./src/main.ts" type="module"></script>
+</head>
+<body>
+  <!-- Invisible draggable header -->
+  <div class="drag-header"></div>
+  
+</body>
+</html>

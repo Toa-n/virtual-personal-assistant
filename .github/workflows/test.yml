@@ -1,0 +1,36 @@
+name: Electron Frontend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Setup Node.js with Volta versions
+      uses: actions/setup-node@v4
+      with:
+        node-version: '23.4.0'
+
+    - name: Install dependencies
+      working-directory: FrontEnd/Electron
+      run: npm install
+
+    - name: Run test (check entry file)
+      working-directory: FrontEnd/Electron
+      run: npm run test
+    
+    - name: Run unit tests(js)
+      working-directory: FrontEnd/Electron
+      run: npm run unit-test
+
+    - name: Run unit tests(python)
+      run: |
+        python -m unittest discover -s tests

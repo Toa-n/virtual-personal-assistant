@@ -1,0 +1,35 @@
+[
+    {
+      "label": ["Beef"],
+      "keywords": ["beef"]
+    },
+    {
+      "label": ["Pork"],
+      "keywords": ["pork", "pig"]
+    },
+    {
+      "label": ["Poultry"],
+      "keywords": ["chicken", "poultry"]
+    },
+    {
+      "label":["Fish"],
+      "keywords": ["fish", "seafood"]
+    },
+    {
+      "label": ["Plant-based & Vegan"],
+      "keywords": ["vegan", "vegetarian", "plant-based & vegan"]
+    },
+    {
+      "label": ["Plant-based","Plant-based & Vegan"],
+      "keywords": ["plant"]
+    },
+    {
+      "label": ["Plant-based"],
+      "keywords": ["plant-based"]
+    },
+    {
+      "label": ["Beef", "Pork", "Poultry", "Fish"],
+      "keywords": ["meat", "flesh"]
+    }
+  ]
+  

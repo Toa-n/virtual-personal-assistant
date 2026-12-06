@@ -1,0 +1,31 @@
+services:
+  api-gateway:
+    build: Backend/api-gateway
+    image: vpa/api-gateway:latest
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  google-mcp:
+    build: Backend/MCPServer/time-and-direction
+    image: vpa/google-mcp:latest
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./google-config/.env
+    volumes:
+      - ./google-config:/app/secrets
+    stdin_open: true
+    tty: true
+  rwth-mcp:
+    build: Backend/MCPServer/RWTH
+    image: vpa/rwth-mcp:latest
+    ports:
+      - "8081:8080"
+  research-mcp:
+    build: Backend/MCPServer/research
+    image: vpa/research-mcp:latest
+    ports:
+      - "8082:8082"
+    env_file:
+      - ./semantic-scholar-config/.env

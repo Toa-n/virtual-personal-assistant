@@ -1,0 +1,4 @@
+-r BackEnd/MCPServer/time-and-direction/requirements.txt
+-r BackEnd/MCPServer/RWTH/requirements.txt
+-r BackEnd/api-gateway/requirements.txt
+fastmcp>=2.11.2

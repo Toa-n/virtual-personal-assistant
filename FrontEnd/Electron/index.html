@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000 ws://localhost:8000; frame-src https://www.google.com">
+  <title>VPA Chatbot</title>
+  <style>
+    :root {
+      --primary-color: #4b5563;
+      --accent-color: #89cff0;
+      --bg-color: #f9fafb;
+      --message-bg: #ffffff;
+      --user-message-bg: #e2e9ed;
+      --border-color: #e5e7eb;
+      --text-color: #111827;
+      --secondary-text: #6b7280;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      border-bottom: 1px solid var(--border-color);
+      background-color: white;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+    }
+
+    .header h1 {
+      font-size: 24px;
+      font-weight: 500;
+    }
+
+    .model-selector {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .model-selector select {
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background-color: white;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .model-selector button {
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background-color: white;
+      font-size: 16px;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.2s;
+    }
+
+    .model-selector button:hover {
+      background-color: #f0f0f0;
+    }
+
+    .language-selector {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .language-selector label {
+      font-size: 12px;
+      color: var(--secondary-text);
+      white-space: nowrap;
+    }
+
+    .language-selector select {
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background-color: white;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .chat-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      padding: 0 16px;
+      padding-top: 80px;
+      overflow: hidden;
+    }
+
+    .messages-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .message {
+      margin-bottom: 16px;
+      max-width: 80%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .message-content {
+      padding: 12px 16px;
+      border-radius: 18px;
+      line-height: 1.5;
+      position: relative;
+      margin-top: 4px;
+    }
+
+    .user-message {
+      align-self: flex-end;
+    }
+
+    .user-message .message-content {
+      background-color: var(--user-message-bg);
+      border-top-right-radius: 4px;
+      color: var(--text-color);
+    }
+
+    .bot-message {
+      align-self: flex-start;
+    }
+
+    .bot-message .message-content {
+      background-color: var(--message-bg);
+      border: 1px solid var(--border-color);
+      border-top-left-radius: 4px;
+    }
+
+    .system-message {
+      align-self: center;
+    }
+
+    .system-message .message-content {
+      background-color: transparent;
+      border: none;
+      color: var(--secondary-text);
+      font-size: 14px;
+      font-style: italic;
+      text-align: center;
+      border-radius: 12px;
+      padding: 8px 12px;
+      opacity: 0.8;
+    }
+
+    /* UI Loading/Disabled States */
+    .ui-loading .input-container,
+    .ui-loading .action-buttons,
+    .ui-loading .model-selector,
+    .ui-loading .language-selector {
+      pointer-events: none;
+      opacity: 0.5;
+      transition: opacity 0.3s ease;
+    }
+
+    .ui-loading .input-box {
+      background-color: #f5f5f5;
+    }
+
+    .ui-loading .input-box textarea {
+      cursor: not-allowed;
+    }
+
+    .ui-loading .send-button,
+    .ui-loading .action-button {
+      cursor: not-allowed;
+    }
+
+    .ui-loading .model-selector button,
+    .ui-loading .model-selector select {
+      cursor: not-allowed;
+    }
+
+    /* Loading overlay for the chat area */
+    .ui-loading .chat-container::before {
+      content: '';
+      position: absolute;
+      top: 80px;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: rgba(255, 255, 255, 0.8);
+      backdrop-filter: blur(2px);
+      z-index: 10;
+      pointer-events: auto;
+    }
+
+    .ui-loading .chat-container {
+      position: relative;
+    }
+
+    /* Tool Summary Expandable UI */
+    .tool-summary-container {
+      margin-top: 8px;
+      border-top: 1px solid var(--border-color);
+      background-color: rgba(249, 250, 251, 0.5);
+    }
+
+    .tool-summary-header {
+      padding: 8px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--secondary-text);
+      border-radius: 0 0 4px 4px;
+      transition: background-color 0.2s ease;
+    }
+
+    .tool-summary-header:hover {
+      background-color: rgba(249, 250, 251, 0.8);
+    }
+
+    .tool-summary-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tool-summary-icon {
+      font-size: 14px;
+      color: var(--accent-color);
+    }
+
+    .tool-summary-count {
+      background-color: var(--accent-color);
+      color: white;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    .tool-summary-chevron {
+      font-size: 12px;
+      transition: transform 0.2s ease;
+      color: var(--secondary-text);
+    }
+
+    .tool-summary-container.expanded .tool-summary-chevron {
+      transform: rotate(180deg);
+    }
+
+    .tool-summary-content {
+      padding: 0 12px;
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease, padding 0.3s ease;
+    }
+
+    .tool-summary-container.expanded .tool-summary-content {
+      max-height: 200px;
+      padding: 8px 12px 12px 12px;
+    }
+
+    .tool-call {
+      background-color: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .tool-call:last-child {
+      margin-bottom: 0;
+    }
+
+    .tool-name {
+      color: #6366f1;
+      font-weight: 600;
+    }
+
+    .tool-params {
+      color: #374151;
+    }
+
+    .tool-param-key {
+      color: #7c3aed;
+    }
+
+    .tool-param-value {
+      color: #059669;
+    }
+
+    .input-container {
+      padding: 16px;
+      padding-bottom: 48px;
+      background-color: white;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      position: sticky;
+      bottom: 0;
+    }
+
+    .input-box {
+      display: flex;
+      flex: 1;
+      background-color: var(--bg-color);
+      border-radius: 24px;
+      overflow: hidden;
+      border: 1px solid var(--border-color);
+    }
+
+    .input-box textarea {
+      flex: 1;
+      padding: 12px 16px;
+      border: none;
+      outline: none;
+      background-color: transparent;
+      font-size: 16px;
+      resize: none;
+      min-height: 24px;
+      max-height: 120px;
+      line-height: 1.5;
+      font-family: inherit;
+      overflow-y: auto;
+      word-wrap: break-word;
+    }
+
+    .send-button {
+      background-color: transparent;
+      border: none;
+      padding: 8px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-color);
+    }
+
+    .send-button:hover {
+      background-color: rgba(0, 0, 0, 0.05);
+    }
+
+    .send-button svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    .action-buttons {
+      display: flex;
+      padding: 0 16px;
+      gap: 8px;
+    }
+
+    .action-button {
+      background-color: white;
+      border: 1px solid var(--border-color);
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .action-button:hover {
+      background-color: var(--bg-color);
+    }
+
+    .action-button svg {
+      width: 20px;
+      height: 20px;
+      color: var(--primary-color);
+    }
+
+    .model-info {
+      font-size: 12px;
+      padding: 4px 8px;
+      background-color: #f3f4f6;
+      border-radius: 4px;
+      margin-left: 8px;
+      color: var(--secondary-text);
+    }
+
+    .version-info {
+      font-size: 12px;
+      color: var(--secondary-text);
+      text-align: center;
+      padding: 8px;
+      background-color: white;
+      border-top: 1px solid var(--border-color);
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--secondary-text);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: #22c55e;
+    }
+
+    .status-dot.offline {
+      background-color: #ef4444;
+    }
+
+
+    .action-button.active {
+      background-color: var(--accent-color);
+      color: white;
+      border-color: var(--accent-color);
+    }
+
+    .action-button:not(.active) {
+      opacity: 0.5;
+    }
+
+    .action-button:not(.active):hover {
+      opacity: 0.7;
+    }
+
+    .action-button:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    .action-button.recording {
+      background-color: #ef4444;
+      border-color: #ef4444;
+      color: white;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+      }
+      70% {
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+      }
+    }
+
+    .typing-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 0;
+    }
+
+    .typing-indicator .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--secondary-text);
+      animation: typing 1.4s infinite ease-in-out;
+    }
+
+    .typing-indicator .dot:nth-child(1) {
+      animation-delay: 0s;
+    }
+
+    .typing-indicator .dot:nth-child(2) {
+      animation-delay: 0.2s;
+    }
+
+    .typing-indicator .dot:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+
+    @keyframes typing {
+      0%, 60%, 100% {
+        transform: translateY(0);
+        opacity: 0.4;
+      }
+      30% {
+        transform: translateY(-10px);
+        opacity: 1;
+      }
+    }
+
+    .typing-cursor {
+      display: inline;
+      animation: blink 1s infinite;
+      color: var(--accent-color);
+      font-weight: bold;
+      vertical-align: baseline;
+      line-height: inherit;
+    }
+
+    @keyframes blink {
+      0%, 50% {
+        opacity: 1;
+      }
+      51%, 100% {
+        opacity: 0;
+      }
+    }
+
+    /* Markdown content styling */
+    .message-content h1, .message-content h2, .message-content h3 {
+      margin: 8px 0 4px 0;
+      font-weight: 600;
+    }
+
+    .message-content h1 { font-size: 1.5em; }
+    .message-content h2 { font-size: 1.3em; }
+    .message-content h3 { font-size: 1.1em; }
+
+    .message-content p {
+      margin: 4px 0;
+    }
+
+    .message-content code {
+      background-color: #f1f3f4;
+      padding: 2px 4px;
+      border-radius: 3px;
+      font-family: 'Consolas', 'Monaco', monospace;
+      font-size: 0.9em;
+    }
+
+    .message-content pre {
+      background-color: #f8f9fa;
+      padding: 8px;
+      border-radius: 4px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+
+    .message-content ul, .message-content ol {
+      margin: 4px 0;
+      padding-left: 20px;
+    }
+
+    .message-content li {
+      margin: 2px 0;
+    }
+
+    .message-content strong {
+      font-weight: 600;
+    }
+
+    .message-content em {
+      font-style: italic;
+    }
+
+    .message-content a {
+      color: var(--accent-color);
+      text-decoration: none;
+    }
+
+    .message-content a:hover {
+      text-decoration: underline;
+    }
+
+    .message-content blockquote {
+      border-left: 3px solid var(--border-color);
+      margin: 8px 0;
+      padding-left: 12px;
+      color: var(--secondary-text);
+    }
+
+
+    #welcome-screen {
+  position:absolute;
+  inset:80px 0 0 0; /* below fixed header */
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  pointer-events:auto;
+  font-family:inherit;
+}
+#welcome-screen.hidden { display:none; }
+#welcome-screen .welcome-inner {
+  max-width:560px;
+  text-align:center;
+  padding:32px 24px 40px;
+  background:linear-gradient(180deg,#ffffff 0%,#f3f6f8 100%);
+  border:1px solid var(--border-color);
+  border-radius:24px;
+  box-shadow:0 4px 24px rgba(0,0,0,0.06);
+}
+#welcome-screen h1 {
+  font-size:28px;
+  font-weight:600;
+  margin:0 0 12px;
+  background:linear-gradient(90deg,#2b3a42,#5d7684);
+  -webkit-background-clip:text;
+  color:transparent;
+}
+#welcome-screen .welcome-sub {
+  font-size:14px;
+  color:var(--secondary-text);
+  margin:0 0 20px;
+}
+#welcome-screen .suggestions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  justify-content:center;
+}
+#welcome-screen .suggestion {
+  background:#ffffff;
+  border:1px solid var(--border-color);
+  border-radius:20px;
+  padding:10px 16px;
+  font-size:13px;
+  cursor:pointer;
+  transition:all .15s;
+}
+#welcome-screen .suggestion:hover {
+  background:var(--bg-color);
+  border-color:#cfd5d9;
+}
+
+.settings-btn {
+  background:var(--bg-color);
+  border:1px solid var(--border-color);
+  border-radius:8px;
+  padding:6px 10px;
+  font-size:14px;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  color:var(--primary-color);
+}
+.settings-btn:hover { background:#eef2f4; }
+.settings-modal {
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,0.35);
+  display:flex;
+  align-items:flex-start;
+  justify-content:center;
+  padding-top:80px;
+  z-index:1200;
+}
+.settings-modal.hidden { display:none; }
+.settings-content {
+  width:520px;
+  max-width:90%;
+  background:#fff;
+  border:1px solid var(--border-color);
+  border-radius:16px;
+  padding:20px 24px 28px;
+  box-shadow:0 6px 32px rgba(0,0,0,0.18);
+  animation:fadeIn .18s ease;
+}
+.settings-header {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:12px;
+}
+.settings-header h2 {
+  font-size:20px;
+  margin:0;
+}
+.close-btn {
+  background:none;
+  border:none;
+  font-size:26px;
+  line-height:1;
+  cursor:pointer;
+  padding:2px 6px;
+}
+#settings-form label {
+  display:flex;
+  flex-direction:column;
+  font-size:12px;
+  font-weight:600;
+  margin-bottom:14px;
+  gap:4px;
+  text-transform:uppercase;
+  letter-spacing:.5px;
+  color:#334;
+}
+#settings-form input,
+#settings-form textarea {
+  font:inherit;
+  padding:8px 10px;
+  border:1px solid var(--border-color);
+  border-radius:8px;
+  resize:vertical;
+  background:#fff;
+}
+#settings-form textarea { font-family:monospace; }
+.settings-actions {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-top:8px;
+}
+#settings-save {
+  background:#2563eb;
+  color:#fff;
+  border:none;
+  padding:8px 16px;
+  border-radius:8px;
+  cursor:pointer;
+  font-weight:600;
+}
+#settings-save:hover { background:#1e4fb8; }
+#settings-status {
+  font-size:12px;
+  color:#2563eb;
+  min-height:16px;
+  flex:1;
+  text-align:left;
+  padding-right:8px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mcp-list {
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  margin-top:4px;
+}
+.mcp-row {
+  display:grid;
+  grid-template-columns: 140px 1fr 34px;
+  gap:8px;
+  align-items:center;
+}
+.mcp-row input {
+  padding:6px 8px;
+  font:inherit;
+  border:1px solid var(--border-color);
+  border-radius:6px;
+  min-width:0;
+}
+.mcp-remove-btn {
+  background:#f8f3f3;
+  border:1px solid #d9c8c8;
+  color:#a33;
+  border-radius:6px;
+  cursor:pointer;
+  height:34px;
+  width:34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:18px;
+  line-height:1;
+  padding:0;
+}
+.mcp-remove-btn:hover { background:#f4e0e0; }
+.mcp-add-btn {
+  margin-top:6px;
+  background:#2563eb;
+  color:#fff;
+  border:none;
+  padding:6px 14px;
+  border-radius:6px;
+  cursor:pointer;
+  font-size:13px;
+  font-weight:600;
+}
+.mcp-add-btn:hover { background:#1e4fb8; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="model-selector">
+      <select id="model-select"></select>
+      <button id="refresh-models" title="Refresh model list">↻</button>
+    </div>
+    <div class="language-selector">
+      <label for="language-select">Voice Language:</label>
+      <select id="language-select">
+        <option value="en-us">English (US)</option>
+        <option value="de">German</option>
+      </select>
+    </div>
+    <div class="status-indicator">
+      <div id="status-dot" class="status-dot offline"></div>
+      <span id="connection-status">Offline</span>
+    </div>
+    <button id="settings-btn" class="settings-btn" title="Settings">⚙️</button>
+  </div>
+  </div>
+
+  
+  <div class="chat-container">
+    <div id="messages" class="messages-area">
+      <!-- Messages will appear here -->
+    </div>
+  </div>
+
+  <div id="welcome-screen">
+  <div class="welcome-inner">
+    <h1>Hello, what can I do for you?</h1>
+    <p class="welcome-sub">Try one of these to get started:</p>
+    <div class="suggestions">
+      <button class="suggestion" data-query="How is the Mensa menu today?">How is the Mensa menu today?</button>
+      <button class="suggestion" data-query="What’s the menu tomorrow at Mensa?">What’s for lunch tomorrow?</button>
+      <button class="suggestion" data-query="How to navigate me from Aachen SuperC to Aachen Audimax">Navigate SuperC to Audimax</button>
+      <button class="suggestion" data-query="What time is it in Tokyo right now?">Current time in Tokyo</button>
+      <button class="suggestion" data-query="How busy is the RWTH gym now?">RWTH gym status</button>
+    </div>
+  </div>
+</div>
+
+  <div class="input-container">
+    <div class="action-buttons">
+      <button id="avatar-toggle" class="action-button" title="Toggle Avatar">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="8" r="5"></circle>
+          <path d="M3 21v-2a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v2"></path>
+        </svg>
+      </button>
+      <button id="tts-button" class="action-button active" title="Disable Voice">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h2l4 4V1L9 5z" />
+        </svg>
+      </button>
+      <button id="clear-history-button" class="action-button" title="Clear History">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+      </button>
+      <button id="voice-mode-button" class="action-button" title="Voice Mode">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+        </svg>
+      </button>
+    </div>
+    
+    <div class="input-box">
+      <textarea 
+        id="user-input" 
+        placeholder="Type a message..." 
+        rows="1"
+        autocomplete="off"
+      ></textarea>
+      <button id="send-button" class="send-button">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="version-info" id="info"></div>
+  <div id="settings-modal" class="settings-modal hidden" aria-hidden="true">
+    <div class="settings-content" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+        <button id="settings-close" class="close-btn" title="Close">&times;</button>
+      </div>
+      <form id="settings-form" onsubmit="return false;">
+        <label>LLM Base URL
+          <input type="text" id="llm-url" placeholder="http://localhost:8000/v1" list="llm-presets">
+          <datalist id="llm-presets">
+            <option value="https://generativelanguage.googleapis.com/v1beta/openai/">
+            <option value="https://api.deepseek.com/v1">
+            <option value="http://localhost:11434/v1">
+          </datalist>
+        </label>
+        <label>API Key
+          <input type="password" id="api-key" placeholder="Enter your API key">
+        </label>
+        <label>Tool Call Limit
+            <input type="number" id="tool-call-limit" min="0">
+        </label>
+        <label>MCP Servers
+          <div id="mcp-servers-list" class="mcp-list"></div>
+          <div class="mcp-actions">
+            <button type="button" id="mcp-add-btn" class="mcp-add-btn">＋ Add Server</button>
+          </div>
+        </label>
+        <div class="settings-actions">
+          <span id="settings-status"></span>
+          <button type="button" id="settings-save">Save & Close</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  </body>
+  <script src="./js/markdown/marked.min.js"></script>
+  <script src="./js/markdown/purify.min.js"></script>
+  <script src="./js/popup.js"></script>
+  <script src="./js/modules/arrowKeyNavigation.js"></script>
+  <script type="module" src="./js/renderer.js"></script>
+</html>

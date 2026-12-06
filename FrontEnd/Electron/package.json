@@ -1,0 +1,63 @@
+{
+  "volta": {
+    "node": "23.4.0",
+    "npm": "11.3.0"
+  },
+  "name": "electron",
+  "version": "1.0.0",
+  "description": "VPA Front-End",
+  "main": "./js/index.js",
+  "scripts": {
+    "start": "electron .",
+    "unit-test": "jest",
+    "test": "cross-env NODE_ENV=test node ./js/index.js",
+    "build": "npm run live2d-build && electron-builder",
+    "build-win": "npm run live2d-build && electron-builder --win",
+    "build-mac": "npm run live2d-build && electron-builder --mac",
+    "build-linux": "npm run live2d-build && electron-builder --linux",
+    "dist": "npm run build",
+    "live2d-dev": "vite --port 5001",
+    "live2d-build": "vite build"
+  },
+  "author": "Y. P., F. K., Toan Nguyen, D. Z.",
+  "license": "ISC",
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "jest-environment-jsdom": "^29.7.0",
+    "vite": "^5.0.0"
+  },
+  "dependencies": {
+    "jest": "^29.7.0",
+    "jsdom": "^26.1.0",
+    "marked": "^15.0.12",
+    "undici": "^7.10.0"
+  },
+  "build": {
+    "appId": "com.dbis.vpa",
+    "productName": "Virtual Personal Assistant",
+    "directories": {
+    "output": "dist"
+    },
+    "files": [
+      "js/**/*",
+      "assets/**/*",
+      "index.html",
+      "Live2D/dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "assets/icon.icns"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png"
+    }
+  }
+}
