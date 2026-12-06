@@ -220,7 +220,7 @@ async def list_models():
     # model_ids = [model.get("id") for model in data if "id" in model]
 
     # return model_ids
-    models = client.client_openai.models.list()
+    models = await client.client_openai.models.list()
     models_ids = [model.id for model in models.data if hasattr(model, 'id')]
     return models_ids
 
@@ -283,17 +283,27 @@ async def get_available_languages():
     """Get list of available ASR languages"""
     return available_languages
 
+def mask_secret(secret: Optional[str]) -> str:
+    """Hide a secret for display, keeping the last 4 characters of long values so the user can tell which key is set."""
+    if not secret:
+        return ""
+    return "****" + secret[-4:] if len(secret) > 8 else "****"
+
 #api for setting the llm and mcp servers urls
 @app.post("/api/set_config")
 async def set_config(config: Dict[str, Any]):
     """
     Set the configuration for LLM and MCP servers.
     Expects a dictionary with keys 'llm_url', 'mcp_servers', 'api_key', and 'tool_call_limit'.
+    The API key is never sent back in plain text: /api/get_config returns it masked.
+    If 'api_key' is omitted, or is that masked value sent back unchanged, the current key is kept.
     """
     global client, mcp_servers
     llm_url = config.get("llm_url", NGROK_BASE_URL + "/v1")
     new_mcp_servers = config.get("mcp_servers", mcp_servers)
-    api_key = config.get("api_key", "")
+    api_key = config.get("api_key")
+    if api_key is None or api_key == mask_secret(client.api_key):
+        api_key = client.api_key
     mcp_servers = new_mcp_servers
     client = VPAClient(
         llm_url=llm_url,
@@ -301,15 +311,15 @@ async def set_config(config: Dict[str, Any]):
         api_key=api_key,
         tool_call_limit=config.get("tool_call_limit", 3)  # Default to 3 if not provided
     )
-    return {"message": "Configuration updated successfully", "llm_url": llm_url, "mcp_servers": mcp_servers, "api_key": api_key, "tool_call_limit": client.tool_call_limit}
+    return {"message": "Configuration updated successfully", "llm_url": llm_url, "mcp_servers": mcp_servers, "api_key": mask_secret(api_key), "tool_call_limit": client.tool_call_limit}
 
 @app.get("/api/get_config")
 async def get_config():
-    """Get the current configuration for LLM and MCP servers."""
+    """Get the current configuration for LLM and MCP servers (API key masked)."""
     return {
         "llm_url": client.llm_url,
         "mcp_servers": client.mcp_servers_dict,
-        "api_key": client.api_key,
+        "api_key": mask_secret(client.api_key),
         "tool_call_limit": client.tool_call_limit
     }
 

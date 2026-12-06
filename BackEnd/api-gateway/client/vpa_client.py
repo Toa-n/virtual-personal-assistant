@@ -1,8 +1,7 @@
 import asyncio
 from fastmcp import Client
-from openai import OpenAI
+from openai import AsyncOpenAI
 import json
-import asyncio
 from typing import Optional, Dict, Any, List
 import re
 import ast 
@@ -12,7 +11,7 @@ class VPAClient:
         self.llm_url = llm_url
         self.tool_call_limit = tool_call_limit
         self.api_key = api_key
-        self.client_openai = OpenAI(base_url=llm_url, api_key=api_key)
+        self.client_openai = AsyncOpenAI(base_url=llm_url, api_key=api_key)
         self.mcp_servers_dict = mcp_servers_dict
         # self.mcp_client_config = {
         #     "mcpServers": {
@@ -209,7 +208,7 @@ class VPAClient:
         # Start the loop to interact with the LLM and handle tool calls.
         while tool_call_counter <= self.tool_call_limit:
             # Query the LLM with the system prompt and current conversation history.
-            llm_response = self.client_openai.chat.completions.create(
+            llm_response = await self.client_openai.chat.completions.create(
                 model=model,
                 messages=[system_prompt_message] + self.history
             )

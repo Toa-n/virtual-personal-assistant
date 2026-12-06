@@ -79,3 +79,44 @@ async def test_generate_endpoint_failure():
             resp = await ac.post("/api/generate", json={"prompt": "hi", "model": "m"})
     assert resp.status_code == 503
     assert "boom" in resp.text
+
+@pytest.mark.asyncio
+async def test_listmodels_returns_model_ids(monkeypatch):
+    from openai import AsyncOpenAI
+
+    def fake_llm_server(request):
+        assert request.url.path.endswith("/models")
+        return httpx.Response(200, json={"object": "list", "data": [
+            {"id": "qwen3:8b", "object": "model", "created": 0, "owned_by": "library"},
+            {"id": "gemma3:4b", "object": "model", "created": 0, "owned_by": "library"},
+        ]})
+
+    fake_llm = AsyncOpenAI(base_url="http://llm.invalid/v1", api_key="x",
+                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(fake_llm_server)))
+    monkeypatch.setattr(api_gateway.client, "client_openai", fake_llm)
+    transport = httpx.ASGITransport(app=api_gateway.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.get("/api/listmodels")
+    assert resp.status_code == 200
+    assert resp.json() == ["qwen3:8b", "gemma3:4b"]
+
+
+@pytest.mark.asyncio
+async def test_config_never_returns_api_key_in_plain_text():
+    secret = "sk-test-0123456789abcd"
+    transport = httpx.ASGITransport(app=api_gateway.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.post("/api/set_config", json={
+            "llm_url": "http://llm.invalid/v1", "mcp_servers": {}, "api_key": secret})
+        assert resp.status_code == 200
+        assert secret not in resp.text
+
+        config = (await ac.get("/api/get_config")).json()
+        assert config["api_key"] == "****abcd"
+
+        # The settings form sends the masked value back when another field changes:
+        # the real key must be kept, not replaced by the mask.
+        resp = await ac.post("/api/set_config", json={**config, "tool_call_limit": 5})
+        assert resp.status_code == 200
+    assert api_gateway.client.api_key == secret
+    assert api_gateway.client.tool_call_limit == 5
