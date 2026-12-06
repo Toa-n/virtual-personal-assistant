@@ -6,7 +6,7 @@ import subprocess
 import shutil
 
 def update_env(ngrok_url):
-    env_path = os.path.join("backend", "api-gateway", ".env")
+    env_path = os.path.join("BackEnd", "api-gateway", ".env")
     try:
         with open(env_path, "w") as f:
             f.write(f"NGROK_BASE_URL={ngrok_url}\n")
@@ -70,13 +70,13 @@ def main():
     update_env(ngrok_url)
 
     # Terminal 1: Launch the API Gateway
-    api_gateway_dir = os.path.join("backend", "api-gateway")
+    api_gateway_dir = os.path.join("BackEnd", "api-gateway")
     command_api = "uv run fastapi dev ./api_gateway.py"
     open_new_terminal(api_gateway_dir, command_api)
     print("Started API Gateway in a new terminal.")
 
     # Terminal 2.1: Launch the MCP Server (time-and-direction)
-    mcp_dir_google = os.path.join("backend", "MCPServer", "time-and-direction")
+    mcp_dir_google = os.path.join("BackEnd", "MCPServer", "time-and-direction")
     if not os.path.exists(os.path.join(mcp_dir_google, "secrets", "credentials.json")):
         print(f"Warning: credentials.json not found in {mcp_dir_google}!")
     command_mcp_google = "uv run main.py --port 8080"
@@ -90,14 +90,14 @@ def main():
     print("Started rwth MCP Server in a new terminal.")
 
      # Terminal 2.3: Launch the MCP Server (research)
-    mcp_dir_rwth = os.path.join("BackEnd", "MCPServer", "research")
-    command_mcp_rwth = "uv run main.py"
-    open_new_terminal(mcp_dir_rwth, command_mcp_rwth)
+    mcp_dir_research = os.path.join("BackEnd", "MCPServer", "research")
+    command_mcp_research = "uv run main.py"
+    open_new_terminal(mcp_dir_research, command_mcp_research)
     print("Started research MCP Server in a new terminal.")
 
 
     # Terminal 3: Launch the Electron frontend
-    electron_dir = os.path.join("frontend", "Electron")
+    electron_dir = os.path.join("FrontEnd", "Electron")
     # Optionally check if npm packages are installed.
     if not os.path.exists(os.path.join(electron_dir, "node_modules")):
         print("node_modules not found; running npm install...")
