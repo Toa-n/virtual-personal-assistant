@@ -20,14 +20,12 @@ This MCP-compatible server provides up-to-date information for time and navigati
 - Python 3.10+
 - [`uv`](https://docs.astral.sh/uv/) installed (`pip install uv` or use `pipx`)
 
-### Install Dependencies
+### Configure
 
-```bash
-uv init      # if not already done
-uv add httpx
-```
+- Copy `.env.example` to `.env` and set `GOOGLE_MAPS_API_KEY`.
+- Save the OAuth client file (type *Desktop app*) from the Google Cloud Console as `secrets/credentials.json`. On the first start, a browser window asks for consent and the token is saved to `secrets/token.json`.
 
-### Run the MCP Server Mensa
+### Run the MCP Server
 
 ```bash
 
@@ -129,7 +127,7 @@ uv run main.py
 ## Environment & Configuration
 
 Managed by `pyproject.toml` and `uv.lock`.
-No need for manual `.env` configuration.
+Requires `GOOGLE_MAPS_API_KEY` in `.env` and Google OAuth files in `secrets/` (see [Configure](#configure)).
 
 ### Main files
 
